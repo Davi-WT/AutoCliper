@@ -31,9 +31,23 @@ class TimeValidator(QValidator):
 class TimeField(QLineEdit):
     def __init__(self):
         super().__init__()
-        self.setPlaceholderText("00:00:00")
+        self._prefilled = False
+        self.setPlaceholderText("HH:MM:SS")
         self.setMaxLength(15)
         self.setValidator(TimeValidator(self))
+        self.textChanged.connect(self.clear_prefill_flag)
+
+    def prefill(self, value: str):
+        self.setText(value)
+        self._prefilled = True
+
+    def clear_prefill_flag(self):
+        self._prefilled = False
+
+    def mousePressEvent(self, event):
+        if self._prefilled and event.button() == Qt.MouseButton.LeftButton:
+            self.clear()
+        super().mousePressEvent(event)
 
     def keyPressEvent(self, event):
         position = self.cursorPosition()

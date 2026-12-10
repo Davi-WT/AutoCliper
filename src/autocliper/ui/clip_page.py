@@ -16,7 +16,7 @@ class ClipPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        heading(layout, "Definir o clipe", "A prévia começa automaticamente quando o intervalo é válido.")
+        heading(layout, "Definir o clipe", "Escolha o intervalo e aguarde a prévia carregar para avançar.")
         self.total = label(style="muted")
         layout.addWidget(self.total)
 
@@ -72,7 +72,7 @@ class ClipPage(QWidget):
 
     def set_video(self, video: Video):
         self.total.setText(f"Duração do vídeo: {display_time(video.duration_ms)}")
-        self.start.setText("00:00:00")
+        self.start.prefill("00:00:00")
         self.end.clear()
 
     def clear_preview(self):
@@ -92,6 +92,17 @@ class ClipPage(QWidget):
             self.player.setPosition(0)
         self.play.setEnabled(True)
         self.player.play()
+
+    def preview_loaded(self, path: Path) -> bool:
+        status = QMediaPlayer.MediaStatus
+        return (
+            self.player.source() == QUrl.fromLocalFile(str(path))
+            and self.player.hasVideo()
+            and self.player.duration() > 0
+            and self.player.mediaStatus() in (
+                status.LoadedMedia, status.BufferingMedia, status.BufferedMedia, status.EndOfMedia,
+            )
+        )
 
     def change_duration(self, duration: int):
         self.seek.setRange(0, duration)

@@ -4,14 +4,14 @@ import tempfile
 from enum import IntEnum
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl, Qt
+from PySide6.QtCore import QSignalBlocker, QTimer, QUrl, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QHBoxLayout, QMainWindow, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from autocliper.models import ClipRange, ExportOptions, OutputFormat, display_time, suggested_name, youtube_url
+from autocliper.models import ClipRange, ExportOptions, OutputFormat, display_time, parse_time, suggested_name, youtube_url
 from autocliper.services import media, youtube
 from autocliper.services.process import Job, Result
 from autocliper.ui.clip_page import ClipPage
@@ -71,6 +71,9 @@ class AutoCliper(QMainWindow):
         self.clip_page.start.textChanged.connect(self.range_changed)
         self.clip_page.end.textChanged.connect(self.range_changed)
         self.clip_page.player.errorOccurred.connect(self.playback_error)
+        self.clip_page.player.mediaStatusChanged.connect(self.refresh_buttons)
+        self.clip_page.player.durationChanged.connect(self.refresh_buttons)
+        self.clip_page.player.hasVideoChanged.connect(self.refresh_buttons)
         self.export_page.folder.textChanged.connect(self.export_changed)
         self.export_page.name.textChanged.connect(self.export_changed)
         self.export_page.format.currentIndexChanged.connect(self.export_changed)
@@ -178,6 +181,12 @@ class AutoCliper(QMainWindow):
     def refresh_buttons(self):
         locked = self.navigation_locked
         allowed = self.video is not None and not locked and not self.selection_error()
+        if allowed and self.page == Page.CLIP:
+            allowed = (
+                self.preview_clip == self.selected_clip()
+                and self.preview_file is not None
+                and self.clip_page.preview_loaded(self.preview_file)
+            )
         self.next_button.setEnabled(allowed)
         self.back_button.setEnabled(not locked)
         self.video_page.url.setEnabled(not locked)
@@ -306,6 +315,7 @@ class AutoCliper(QMainWindow):
     def range_changed(self):
         if self.page != Page.CLIP:
             return
+        self.clamp_clip_end()
         self.clip_page.clear_preview()
         self.preview_timer.stop()
         self.schedule_preview()
@@ -316,6 +326,18 @@ class AutoCliper(QMainWindow):
             self.refresh_buttons()
         else:
             self.show_clip_validation()
+
+    def clamp_clip_end(self):
+        field = self.clip_page.end
+        if self.video is None or not field.hasAcceptableInput():
+            return
+        try:
+            end_ms = parse_time(field.text())
+        except ValueError:
+            return
+        if end_ms > self.video.duration_ms:
+            with QSignalBlocker(field):
+                field.setText(display_time(self.video.duration_ms))
 
     def show_clip_validation(self):
         if self.clip_page.start.hasAcceptableInput() and self.clip_page.end.hasAcceptableInput():
@@ -470,8 +492,9 @@ class AutoCliper(QMainWindow):
 
     def playback_error(self, _error, details: str):
         if not self.closing and not self.clip_page.player.source().isEmpty():
+            self.preview_clip = self.preview_file = None
             self.clip_page.clear_preview()
-            self.failed("Não foi possível reproduzir a prévia nesta máquina.", details)
+            self.failed("Não foi possível reproduzir a prévia. Edite o intervalo para tentar novamente.", details)
 
     def export(self):
         try:

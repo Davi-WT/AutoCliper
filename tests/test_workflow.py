@@ -49,10 +49,10 @@ def until(app, predicate, seconds=15):
     assert predicate(), "A interface não atingiu o estado esperado dentro do tempo limite."
 
 
-def open_clip_page(window, sample):
+def open_clip_page(window, sample, duration_ms=4000):
     window.video_page.url.setText("https://youtu.be/aqz-KE-bpKQ")
     window.lookup_timer.stop()
-    window.video = Video("https://youtu.be/aqz-KE-bpKQ", "Vídeo de teste", "", 4000)
+    window.video = Video("https://youtu.be/aqz-KE-bpKQ", "Vídeo de teste", "", duration_ms)
     window.sources[False] = sample
     window.refresh_buttons()
     window.go_next()
@@ -81,6 +81,26 @@ def test_time_field_inserts_separators(app):
     assert field.text() == "00:01:30"
 
 
+def test_start_clears_on_click_and_end_clamps_to_duration(app, sample):
+    window = AutoCliper()
+    try:
+        window.show()
+        open_clip_page(window, sample, duration_ms=3750)
+        start, end = window.clip_page.start, window.clip_page.end
+        assert start.text() == "00:00:00"
+        QTest.mouseClick(start, Qt.MouseButton.LeftButton)
+        assert not start.text()
+        QTest.keyClicks(end, "000005")
+        assert end.text() == "00:00:03.750"
+        assert not window.next_button.isEnabled()
+        QTest.keyClicks(start, "000000")
+        QTest.mouseClick(start, Qt.MouseButton.LeftButton)
+        assert start.text() == "00:00:00"
+        assert window.selected_clip() == ClipRange(0, 3750)
+    finally:
+        dispose_window(window)
+
+
 @pytest.mark.parametrize("extension", ["mp4", "mp3"])
 def test_exports_and_returns_to_start(app, sample, tmp_path, extension):
     window = AutoCliper()
@@ -89,18 +109,19 @@ def test_exports_and_returns_to_start(app, sample, tmp_path, extension):
         assert not window.clip_page.end.text()
         assert not window.preview_timer.isActive()
         window.clip_page.end.setText("00:00:05")
+        assert window.clip_page.end.text() == "00:00:04"
         assert not window.next_button.isEnabled()
         window.clip_page.start.setText("00:00:01.250")
         window.clip_page.end.setText("00:00:02.750")
-        assert window.next_button.isEnabled()
+        window.go_next()
+        assert window.page == Page.CLIP
 
-        if extension == "mp4":
-            until(app, lambda: window.preview_file is not None)
-            assert window.preview_file.is_file()
-            until(app, lambda: window.clip_page.player.duration() > 0)
-            assert 1400 <= window.clip_page.player.duration() <= 1600
+        until(app, window.next_button.isEnabled)
+        assert window.preview_file.is_file()
+        assert 1400 <= window.clip_page.player.duration() <= 1600
 
         window.go_next()
+        assert window.page == Page.EXPORT
         window.export_page.folder.setText(str(tmp_path))
         window.export_page.name.setText("Saída de teste")
         window.export_page.format.setCurrentIndex(extension == "mp3")
@@ -141,9 +162,12 @@ def test_editing_replaces_an_in_progress_preview(app, sample, monkeypatch):
         window.clip_page.end.setText("00:00:03")
         until(app, lambda: window.rendering_preview)
         assert window.clip_page.end.isEnabled()
-        assert window.next_button.isEnabled()
+        assert not window.next_button.isEnabled()
         window.clip_page.end.setText("00:00:02")
-        until(app, lambda: window.preview_clip == ClipRange(0, 2000))
+        until(app, window.next_button.isEnabled)
+        assert window.preview_clip == ClipRange(0, 2000)
         assert rendered == [ClipRange(0, 3000), ClipRange(0, 2000)]
+        window.clip_page.end.clear()
+        assert not window.next_button.isEnabled()
     finally:
         dispose_window(window)
