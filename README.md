@@ -7,7 +7,7 @@ Aplicativo para Windows que baixa trechos de vídeos do YouTube em MP4 ou MP3.
 Execute `dist\AutoCliper\AutoCliper.exe`. Mantenha a pasta `_internal` ao lado do executável.
 
 1. Cole o link do vídeo. Quando o título e a miniatura aparecerem, clique em **Próximo**.
-2. Informe o início e o fim do corte em `HH:MM:SS`. Use **Assistir ao clipe** para conferir o trecho ou **Próximo** para avançar.
+2. Informe o início e o fim do corte em `HH:MM:SS`. Os dois-pontos entram durante a digitação. A prévia começa quando o intervalo é válido, e você pode clicar em **Próximo** enquanto ela é preparada.
 3. Escolha a pasta, dê um nome ao arquivo, selecione o formato e clique em **Baixar**. O aplicativo mostra o caminho do clipe salvo na tela inicial.
 
 A prévia baixa a mídia de origem em uma pasta temporária e a reutiliza na exportação. Vídeos longos podem demorar mais para carregar. O aplicativo aceita links de vídeos e Shorts com duração disponível.

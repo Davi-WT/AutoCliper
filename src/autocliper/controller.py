@@ -48,6 +48,8 @@ class AutoCliper(QMainWindow):
         self.sources = {}
         self.preview_clip = None
         self.preview_file = None
+        self.previewing = False
+        self.rendering_preview = False
         self.busy = False
         self.closing = False
 
@@ -56,6 +58,10 @@ class AutoCliper(QMainWindow):
         self.lookup_timer.setSingleShot(True)
         self.lookup_timer.setInterval(480)
         self.lookup_timer.timeout.connect(self.start_lookup)
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.setInterval(550)
+        self.preview_timer.timeout.connect(self.load_preview)
 
         self.video_page = VideoPage()
         self.clip_page = ClipPage()
@@ -64,7 +70,6 @@ class AutoCliper(QMainWindow):
         self.video_page.retry.clicked.connect(lambda: self.url_changed(self.video_page.url.text()))
         self.clip_page.start.textChanged.connect(self.range_changed)
         self.clip_page.end.textChanged.connect(self.range_changed)
-        self.clip_page.preview.clicked.connect(self.preview)
         self.clip_page.player.errorOccurred.connect(self.playback_error)
         self.export_page.folder.textChanged.connect(self.export_changed)
         self.export_page.name.textChanged.connect(self.export_changed)
@@ -137,9 +142,11 @@ class AutoCliper(QMainWindow):
         self.next_button.setText("Baixar" if page == Page.EXPORT else "Próximo")
         self.message()
         self.refresh_buttons()
-        field = (self.video_page.url, self.clip_page.start, self.export_page.name)[page]
+        field = (self.video_page.url, self.clip_page.end, self.export_page.name)[page]
         field.setFocus()
-        if page == Page.EXPORT:
+        if page == Page.CLIP:
+            self.schedule_preview()
+        elif page == Page.EXPORT:
             field.home(False)
 
     def selected_clip(self) -> ClipRange:
@@ -164,42 +171,55 @@ class AutoCliper(QMainWindow):
             return str(error)
         return ""
 
+    @property
+    def navigation_locked(self) -> bool:
+        return self.busy and not (self.page == Page.CLIP and self.previewing)
+
     def refresh_buttons(self):
-        allowed = self.video is not None and not self.busy and not self.selection_error()
+        locked = self.navigation_locked
+        allowed = self.video is not None and not locked and not self.selection_error()
         self.next_button.setEnabled(allowed)
-        self.back_button.setEnabled(not self.busy)
-        self.clip_page.start.setEnabled(not self.busy)
-        self.clip_page.end.setEnabled(not self.busy)
-        self.clip_page.preview.setEnabled(allowed and self.page == Page.CLIP)
-        self.export_page.setEnabled(not self.busy)
+        self.back_button.setEnabled(not locked)
+        self.video_page.url.setEnabled(not locked)
+        self.video_page.retry.setEnabled(not locked)
+        self.clip_page.start.setEnabled(not locked)
+        self.clip_page.end.setEnabled(not locked)
+        self.export_page.setEnabled(not locked)
 
     def go_next(self):
         if not self.next_button.isEnabled():
             return
         if self.page == Page.VIDEO:
-            if not self.clip_page.start.text():
+            if not self.clip_page.total.text():
                 self.clip_page.set_video(self.video)
                 self.export_page.reset(suggested_name(self.video.title))
             self.show_page(Page.CLIP)
         elif self.page == Page.CLIP:
-            self.clip_page.clear_preview()
             clip = self.selected_clip()
             self.export_page.summary.setText(f"Trecho: {display_time(clip.start_ms)} a {display_time(clip.end_ms)}")
-            self.show_page(Page.EXPORT)
+            self.leave_clip(Page.EXPORT)
         else:
             self.export()
 
     def go_back(self):
-        if self.busy:
+        if self.navigation_locked:
             return
         if self.page == Page.EXPORT:
             self.show_page(Page.CLIP)
         elif self.page == Page.CLIP:
-            self.clip_page.clear_preview()
-            self.show_page(Page.VIDEO)
+            self.leave_clip(Page.VIDEO)
+
+    def leave_clip(self, page: Page):
+        self.preview_timer.stop()
+        self.clip_page.clear_preview()
+        self.show_page(page)
+        if self.previewing and self.media_job is not None:
+            self.media_job.kill()
 
     def clear_session(self):
+        self.preview_timer.stop()
         self.clip_page.clear_preview()
+        self.clip_page.total.clear()
         self.clip_page.start.clear()
         self.clip_page.end.clear()
         self.preview_clip = self.preview_file = None
@@ -284,9 +304,29 @@ class AutoCliper(QMainWindow):
         reply.deleteLater()
 
     def range_changed(self):
-        if self.page == Page.CLIP and not self.busy:
-            self.clip_page.clear_preview()
+        if self.page != Page.CLIP:
+            return
+        self.clip_page.clear_preview()
+        self.preview_timer.stop()
+        self.schedule_preview()
+        if self.rendering_preview and self.media_job is not None:
+            self.rendering_preview = False
+            self.media_job.process.kill()
+        if self.busy:
+            self.refresh_buttons()
+        else:
+            self.show_clip_validation()
+
+    def show_clip_validation(self):
+        if self.clip_page.start.hasAcceptableInput() and self.clip_page.end.hasAcceptableInput():
             self.show_validation()
+        else:
+            self.message()
+            self.refresh_buttons()
+
+    def schedule_preview(self):
+        if not self.selection_error():
+            self.preview_timer.start()
 
     def export_changed(self):
         if self.page == Page.EXPORT and not self.busy:
@@ -313,6 +353,8 @@ class AutoCliper(QMainWindow):
             self.staging.cleanup()
             self.staging = None
         self.busy = False
+        self.previewing = False
+        self.rendering_preview = False
         self.progress.hide()
         self.message(message, kind)
         self.refresh_buttons()
@@ -337,6 +379,9 @@ class AutoCliper(QMainWindow):
     def media_finished(self, result: Result, callback):
         self.media_job = None
         if self.closing:
+            return
+        if self.previewing and self.page != Page.CLIP:
+            self.ready()
             return
         try:
             callback(result)
@@ -375,24 +420,38 @@ class AutoCliper(QMainWindow):
             if value.lstrip("-").isdigit():
                 self.progress_value(int(value) // (clip.duration_ms * 10))
 
-    def preview(self):
-        if self.busy:
+    def load_preview(self):
+        if self.closing or self.busy or self.page != Page.CLIP or self.selection_error():
             return
         try:
             clip = self.selected_clip()
             if self.preview_clip == clip and self.preview_file is not None and self.preview_file.is_file():
                 self.clip_page.play_preview(self.preview_file)
                 return
-            self.clip_page.clear_preview()
-            self.with_source(False, lambda source: self.make_preview(source, clip))
+            self.previewing = True
+            self.with_source(False, self.prepare_preview)
         except (OSError, ValueError) as error:
             self.failed(str(error))
 
+    def prepare_preview(self, source: Path):
+        if self.preview_timer.isActive() or self.selection_error():
+            self.ready()
+            self.show_clip_validation()
+            return
+        self.make_preview(source, self.selected_clip())
+
     def make_preview(self, source: Path, clip: ClipRange):
+        self.rendering_preview = True
         self.stage("Preparando a prévia…")
         target = self.work_dir() / f"preview-{clip.start_ms}-{clip.end_ms}.mp4"
 
         def finished(result: Result):
+            if not self.rendering_preview:
+                self.ready()
+                self.show_clip_validation()
+                if not self.preview_timer.isActive():
+                    self.schedule_preview()
+                return
             if not result.ok:
                 self.failed("Não foi possível gerar a prévia desse intervalo.", result.error)
                 return

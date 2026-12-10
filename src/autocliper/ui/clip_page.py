@@ -3,10 +3,11 @@ from pathlib import Path
 from PySide6.QtCore import QUrl, Qt
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget
 
 from autocliper.models import Video, display_time
 from autocliper.ui.components import card, heading, label
+from autocliper.ui.time_field import TimeField
 
 
 class ClipPage(QWidget):
@@ -15,26 +16,22 @@ class ClipPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        heading(layout, "Definir o clipe", "Informe os tempos no formato HH:MM:SS.")
+        heading(layout, "Definir o clipe", "A prévia começa automaticamente quando o intervalo é válido.")
         self.total = label(style="muted")
         layout.addWidget(self.total)
 
         timing = QHBoxLayout()
         timing.setSpacing(12)
-        self.start = QLineEdit()
-        self.end = QLineEdit()
+        self.start = TimeField()
+        self.end = TimeField()
         for title, field in (("&Início", self.start), ("&Fim", self.end)):
             group = QVBoxLayout()
             group.setSpacing(6)
             caption = label(title, "fieldLabel")
             caption.setBuddy(field)
-            field.setPlaceholderText("00:00:00")
-            field.setMaxLength(15)
             group.addWidget(caption)
             group.addWidget(field)
             timing.addLayout(group, 1)
-        self.preview = QPushButton("Assistir ao clipe")
-        timing.addWidget(self.preview, alignment=Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(timing)
 
         player_card = card()
@@ -76,7 +73,7 @@ class ClipPage(QWidget):
     def set_video(self, video: Video):
         self.total.setText(f"Duração do vídeo: {display_time(video.duration_ms)}")
         self.start.setText("00:00:00")
-        self.end.setText(display_time(video.duration_ms))
+        self.end.clear()
 
     def clear_preview(self):
         self.player.stop()

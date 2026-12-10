@@ -1,17 +1,22 @@
 import os
 import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from autocliper.controller import AutoCliper, Page
-from autocliper.models import Video
-from autocliper.services.process import binary
+from autocliper.models import ClipRange, Video
+from autocliper.services import media
+from autocliper.services.process import Job, binary
+from autocliper.ui.time_field import TimeField
 
 
 @pytest.fixture(scope="module")
@@ -44,17 +49,45 @@ def until(app, predicate, seconds=15):
     assert predicate(), "A interface não atingiu o estado esperado dentro do tempo limite."
 
 
+def open_clip_page(window, sample):
+    window.video_page.url.setText("https://youtu.be/aqz-KE-bpKQ")
+    window.lookup_timer.stop()
+    window.video = Video("https://youtu.be/aqz-KE-bpKQ", "Vídeo de teste", "", 4000)
+    window.sources[False] = sample
+    window.refresh_buttons()
+    window.go_next()
+    assert window.page == Page.CLIP
+
+
+def dispose_window(window):
+    window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def test_time_field_inserts_separators(app):
+    field = TimeField()
+    QTest.keyClicks(field, "00")
+    assert field.text() == "00:"
+    QTest.keyClicks(field, "12")
+    assert field.text() == "00:12:"
+    QTest.keyClick(field, Qt.Key.Key_Backspace)
+    assert field.text() == "00:1"
+    QTest.keyClicks(field, "530.125")
+    assert field.text() == "00:15:30.125"
+    assert field.hasAcceptableInput()
+    field.selectAll()
+    field.insert("000130")
+    assert field.text() == "00:01:30"
+
+
 @pytest.mark.parametrize("extension", ["mp4", "mp3"])
 def test_exports_and_returns_to_start(app, sample, tmp_path, extension):
     window = AutoCliper()
     try:
-        window.video_page.url.setText("https://youtu.be/aqz-KE-bpKQ")
-        window.lookup_timer.stop()
-        window.video = Video("https://youtu.be/aqz-KE-bpKQ", "Vídeo de teste", "", 4000)
-        window.sources[False] = sample
-        window.refresh_buttons()
-        window.go_next()
-        assert window.page == Page.CLIP
+        open_clip_page(window, sample)
+        assert not window.clip_page.end.text()
+        assert not window.preview_timer.isActive()
         window.clip_page.end.setText("00:00:05")
         assert not window.next_button.isEnabled()
         window.clip_page.start.setText("00:00:01.250")
@@ -62,8 +95,7 @@ def test_exports_and_returns_to_start(app, sample, tmp_path, extension):
         assert window.next_button.isEnabled()
 
         if extension == "mp4":
-            window.preview()
-            until(app, lambda: not window.busy)
+            until(app, lambda: window.preview_file is not None)
             assert window.preview_file.is_file()
             until(app, lambda: window.clip_page.player.duration() > 0)
             assert 1400 <= window.clip_page.player.duration() <= 1600
@@ -89,6 +121,29 @@ def test_exports_and_returns_to_start(app, sample, tmp_path, extension):
         assert window.session is None
         assert not list(tmp_path.glob(".autocliper-*"))
     finally:
-        window.close()
-        window.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        dispose_window(window)
+
+
+def test_editing_replaces_an_in_progress_preview(app, sample, monkeypatch):
+    original_encode = media.encode
+    rendered = []
+
+    def slow_first_encode(parent, source, target, clip, output_format, *, preview=False):
+        rendered.append(clip)
+        if len(rendered) == 1:
+            return Job(parent, Path(sys.executable), ["-c", "import time; time.sleep(15)"])
+        return original_encode(parent, source, target, clip, output_format, preview=preview)
+
+    monkeypatch.setattr(media, "encode", slow_first_encode)
+    window = AutoCliper()
+    try:
+        open_clip_page(window, sample)
+        window.clip_page.end.setText("00:00:03")
+        until(app, lambda: window.rendering_preview)
+        assert window.clip_page.end.isEnabled()
+        assert window.next_button.isEnabled()
+        window.clip_page.end.setText("00:00:02")
+        until(app, lambda: window.preview_clip == ClipRange(0, 2000))
+        assert rendered == [ClipRange(0, 3000), ClipRange(0, 2000)]
+    finally:
+        dispose_window(window)
