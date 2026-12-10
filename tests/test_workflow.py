@@ -13,15 +13,21 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from autocliper.controller import AutoCliper, Page
-from autocliper.models import ClipRange, Video
+from autocliper.models import ClipRange, OutputFormat, Video
 from autocliper.services import media
 from autocliper.services.process import Job, binary
+from autocliper.ui.export_page import ExportPage
+from autocliper.ui.styles import STYLE, dark_palette
 from autocliper.ui.time_field import TimeField
 
 
 @pytest.fixture(scope="module")
 def app():
-    return QApplication.instance() or QApplication([])
+    application = QApplication.instance() or QApplication([])
+    application.setStyle("Fusion")
+    application.setPalette(dark_palette())
+    application.setStyleSheet(STYLE)
+    return application
 
 
 @pytest.fixture(scope="module")
@@ -79,6 +85,31 @@ def test_time_field_inserts_separators(app):
     field.selectAll()
     field.insert("000130")
     assert field.text() == "00:01:30"
+
+
+def test_export_format_list_shows_both_complete_rows(app):
+    page = ExportPage()
+    try:
+        page.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        page.resize(800, 460)
+        page.show()
+        combo = page.format
+        view = combo.view()
+        view.window().setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        combo.showPopup()
+        app.processEvents()
+        viewport = view.viewport().rect()
+        assert view.isVisible()
+        assert all(
+            viewport.contains(view.visualRect(combo.model().index(row, 0)))
+            for row in range(combo.count())
+        )
+        QTest.keyClick(view, Qt.Key.Key_Down)
+        QTest.keyClick(view, Qt.Key.Key_Return)
+        assert combo.currentData() == OutputFormat.MP3
+    finally:
+        page.format.hidePopup()
+        dispose_window(page)
 
 
 def test_start_clears_on_click_and_end_clamps_to_duration(app, sample):

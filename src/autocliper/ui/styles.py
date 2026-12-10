@@ -54,8 +54,9 @@ QPushButton#primary:disabled, QPushButton:disabled, QLineEdit:disabled, QComboBo
     color: #94a2b8; background: #242e3e; border-color: #414e66;
 }
 QPushButton#play { min-width: 90px; }
-QComboBox, QComboBox:focus { padding-right: 28px; }
+QComboBox, QComboBox:focus { padding-right: 28px; combobox-popup: 0; }
 QComboBox QAbstractItemView { background: #202a39; border: 1px solid #566681; }
+QComboBox QAbstractItemView::item { min-height: 32px; padding: 0 10px; }
 QWidget#idleScreen { background: #101620; border-radius: 7px; }
 QSlider::groove:horizontal { background: #42506a; height: 5px; border-radius: 2px; }
 QSlider::handle:horizontal { background: #8fb3ff; width: 13px; border-radius: 6px; margin: -4px 0; }
