@@ -14,7 +14,7 @@ class ExportPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         heading(layout, "Salvar clipe", "Escolha onde salvar o arquivo e em qual formato.")
-        self.summary = label(style="muted", wrap=True)
+        self.summary = label(style="trimSummary", wrap=True)
         layout.addWidget(self.summary)
         layout.addSpacing(6)
 

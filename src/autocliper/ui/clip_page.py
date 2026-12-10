@@ -17,7 +17,7 @@ class ClipPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         heading(layout, "Definir o clipe", "Escolha o intervalo e aguarde a prévia carregar para avançar.")
-        self.total = label(style="muted")
+        self.total = label(style="trimSummary")
         layout.addWidget(self.total)
 
         timing = QHBoxLayout()
@@ -25,6 +25,7 @@ class ClipPage(QWidget):
         self.start = TimeField()
         self.end = TimeField()
         for title, field in (("&Início", self.start), ("&Fim", self.end)):
+            field.setObjectName("clipTime")
             group = QVBoxLayout()
             group.setSpacing(6)
             caption = label(title, "fieldLabel")

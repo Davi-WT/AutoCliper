@@ -15,5 +15,8 @@ dev = ["PyInstaller>=6.15,<7", "pytest>=8,<10"]
 [project.gui-scripts]
 autocliper = "autocliper.main:main"
 
+[tool.setuptools.package-data]
+autocliper = ["assets/autocliper.png"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -4,13 +4,14 @@ import tempfile
 from enum import IntEnum
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, QTimer, QUrl, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QSignalBlocker, QSize, QTimer, QUrl, Qt
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QHBoxLayout, QMainWindow, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from autocliper import ICON_PATH
 from autocliper.models import ClipRange, ExportOptions, OutputFormat, display_time, parse_time, suggested_name, youtube_url
 from autocliper.services import media, youtube
 from autocliper.services.process import Job, Result
@@ -34,6 +35,7 @@ class AutoCliper(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("AutoCliper")
+        self.setWindowIcon(QIcon(str(ICON_PATH)))
         self.setMinimumSize(690, 630)
         self.resize(820, 690)
         self.video = None
@@ -82,22 +84,35 @@ class AutoCliper(QMainWindow):
         surface.setObjectName("surface")
         self.setCentralWidget(surface)
         shell = QVBoxLayout(surface)
-        shell.setContentsMargins(30, 16, 30, 20)
-        shell.setSpacing(12)
-        shell.addWidget(label("AutoCliper", "brand"))
+        shell.setContentsMargins(28, 20, 28, 22)
+        shell.setSpacing(14)
 
-        steps = QHBoxLayout()
-        steps.setSpacing(8)
-        self.steps = [label(title, "step") for title in ("1  Vídeo", "2  Clipe", "3  Exportar")]
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        mark = label(style="brandMark")
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark.setFixedSize(44, 44)
+        mark.setPixmap(self.windowIcon().pixmap(QSize(34, 34), self.devicePixelRatioF()))
+        header.addWidget(mark)
+        header.addWidget(label("AutoCliper", "brand"))
+        header.addStretch()
+
+        step_track = QWidget()
+        step_track.setObjectName("stepTrack")
+        steps = QHBoxLayout(step_track)
+        steps.setContentsMargins(4, 4, 4, 4)
+        steps.setSpacing(4)
+        self.steps = [label(title, "step") for title in ("Vídeo", "Clipe", "Exportar")]
         for step in self.steps:
             step.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            steps.addWidget(step, 1)
-        shell.addLayout(steps)
+            steps.addWidget(step)
+        header.addWidget(step_track, alignment=Qt.AlignmentFlag.AlignVCenter)
+        shell.addLayout(header)
 
         panel = QWidget()
         panel.setObjectName("panel")
         panel_layout = QVBoxLayout(panel)
-        panel_layout.setContentsMargins(22, 16, 22, 16)
+        panel_layout.setContentsMargins(24, 22, 24, 20)
         self.stack = QStackedWidget()
         for page in (self.video_page, self.clip_page, self.export_page):
             self.stack.addWidget(page)
@@ -117,6 +132,7 @@ class AutoCliper(QMainWindow):
 
         navigation = QHBoxLayout()
         self.back_button = QPushButton("Voltar")
+        self.back_button.setObjectName("secondary")
         self.back_button.clicked.connect(self.go_back)
         self.next_button = QPushButton("Próximo")
         self.next_button.setObjectName("primary")
